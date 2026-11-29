@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Mitti Matematiklar — Sirli xazina</title>
+<style>
+:root{--gold:#ffd34e;--ink:#17304a}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#092c45;color:#fff}
+#game{display:block;width:100vw;height:100dvh;touch-action:none}
+.hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.pill{background:#071d2ccc;border:1px solid #ffffff44;border-radius:16px;padding:9px 12px;font-size:14px;font-weight:800;text-shadow:0 2px 3px #0008;backdrop-filter:blur(7px)}
+.hud button,.panel button,.controls button{border:0;border-radius:14px;padding:11px 14px;font-weight:900;color:#17304a;background:linear-gradient(#fff0a0,#ffc83d);box-shadow:0 4px 0 #a97817;cursor:pointer}
+.hud button{pointer-events:auto}
+.overlay{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#04172a88,#04172add);padding:20px}
+.panel{width:min(440px,94vw);background:linear-gradient(160deg,#174c67,#102e49);border:2px solid #f9d35c;border-radius:25px;padding:22px;text-align:center;box-shadow:0 18px 50px #0008}
+.panel h1{margin:0 0 8px;color:#ffe27a;font-size:30px}
+.panel p{line-height:1.45;margin:8px 0 16px}
+.panel select{padding:10px 14px;border-radius:12px;border:0;font-size:16px;margin:0 0 14px}
+.controls{position:fixed;bottom:18px;left:0;right:0;display:flex;justify-content:space-between;padding:0 18px;pointer-events:none}
+.controls button{pointer-events:auto;width:66px;height:58px;font-size:24px;opacity:.94}
+#question{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(350px,90vw);background:#fff;color:#17304a;border:4px solid #ffd34e;border-radius:22px;padding:18px;text-align:center;box-shadow:0 12px 40px #0009;display:none}
+#question h2{margin:0 0 8px}
+.answers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.answers button{border:0;border-radius:13px;padding:13px 4px;background:#e7f3ff;color:#12324a;font-size:20px;font-weight:900}
+#toast{position:fixed;left:50%;top:20%;transform:translateX(-50%);font-size:22px;font-weight:900;text-shadow:0 3px 4px #000;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="hud"><div class="pill" id="score">🪙 0</div><div class="pill" id="stage">Bosqich 1/5</div><button id="sound">🔊 Ovoz</button></div>
+<div class="controls"><button id="left">◀</button><button id="right">▶</button></div>
+<div id="toast"></div>
+<div id="question"><h2 id="qtext">Hisoblang</h2><p>To‘g‘ri javobni tanlang:</p><div class="answers" id="answers"></div></div>
+<div class="overlay" id="start">
+ <div class="panel"><h1>🏝️ SIRLI XAZINA</h1><p>O‘zbek mahallasi va sehrli orol bo‘ylab sayohat qil! Tangalarni yig‘, matematik jumboqlarni yech va sandiqni och!</p>
+ <p><b>Sinfni tanlang</b></p><select id="grade"><option value="1">1-sinf</option><option value="2">2-sinf</option><option value="3">3-sinf</option><option value="4">4-sinf</option></select><br><button id="startBtn">🚀 O‘YINNI BOSHLASH</button></div>
+</div>
+<div class="overlay" id="finish" style="display:none"><div class="panel"><h1>🏆 Barakalla!</h1><p id="finishText">Xazina topildi!</p><button id="again">Yana o‘ynash</button></div></div>
+<script>
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+let W,H,dpr,playerX=.15,coins=[],chests=[],score=0,stage=1,grade=1,running=false,asking=false,muted=false,keys={};
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+function sound(freq=650,dur=.09){if(muted)return;try{let a=new (AudioContext||webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.frequency.value=freq;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(.08,a.currentTime);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+dur);o.start();o.stop(a.currentTime+dur)}catch(e){}}
+function toast(t){let el=document.getElementById('toast');el.textContent=t;setTimeout(()=>{if(el.textContent===t)el.textContent=''},900)}
+function reset(){score=0;stage=1;playerX=.15;coins=[];chests=[];for(let i=0;i<9;i++)coins.push({x:.28+i*.085,y:.62+Math.sin(i)*.035,taken:false});for(let i=0;i<5;i++)chests.push({x:.48+i*.105,open:false});updateHud()}
+function updateHud(){document.getElementById('score').textContent='🪙 '+score;document.getElementById('stage').textContent='Bosqich '+stage+'/5'}
+function roundRect(x,y,w,h,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ let sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#5cc9e8');sky.addColorStop(.58,'#b8ecce');sky.addColorStop(1,'#e6d28b');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ // distant hills and sun
+ ctx.fillStyle='#ffe98a';ctx.beginPath();ctx.arc(W*.82,H*.17,35,0,7);ctx.fill();
+ ctx.fillStyle='#398c68';ctx.beginPath();ctx.moveTo(0,H*.55);ctx.quadraticCurveTo(W*.25,H*.25,W*.5,H*.55);ctx.quadraticCurveTo(W*.75,H*.32,W,H*.54);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();
+ // path
+ ctx.fillStyle='#d7b56c';ctx.beginPath();ctx.moveTo(0,H*.72);ctx.quadraticCurveTo(W*.45,H*.57,W,H*.7);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();
+ // palm trees
+ for(let i=0;i<5;i++){let x=(i*W/4+35)%W,y=H*(.47+(i%2)*.07);ctx.strokeStyle='#81512d';ctx.lineWidth=10;ctx.beginPath();ctx.moveTo(x,y+55);ctx.lineTo(x-5,y);ctx.stroke();ctx.fillStyle='#16734e';for(let j=0;j<5;j++){ctx.beginPath();ctx.ellipse(x+Math.cos(j*1.25)*27,y+Math.sin(j*1.25)*13,28,8,j*1.25,0,7);ctx.fill()}}
+ // coins
+ coins.forEach(o=>{if(o.taken)return;ctx.fillStyle='#ffca28';ctx.beginPath();ctx.arc(o.x*W,o.y*H,10,0,7);ctx.fill();ctx.strokeStyle='#fff2a0';ctx.lineWidth=3;ctx.stroke()});
+ // chests
+ chests.forEach(o=>{ctx.save();ctx.translate(o.x*W,H*.69);roundRect(-18,-8,36,25,5,o.open?'#9b7543':'#8a4b22');roundRect(-18,-18,36,13,5,o.open?'#d8b46c':'#b86a2d');ctx.fillStyle='#ffd34e';ctx.fillRect(-3,-6,6,12);ctx.restore()});
+ // child character, bobbing walk
+ let px=playerX*W,py=H*.69+Math.sin(Date.now()/110)*2;
+ ctx.fillStyle='#17304a';ctx.beginPath();ctx.ellipse(px,py+27,17,6,0,0,7);ctx.fill();
+ ctx.fillStyle='#172a43';ctx.fillRect(px-12,py-4,10,30);ctx.fillRect(px+2,py-4,10,30);
+ ctx.strokeStyle='#172a43';ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(px-7,py+23);ctx.lineTo(px-12,py+31);ctx.moveTo(px+7,py+23);ctx.lineTo(px+13,py+31);ctx.stroke();
+ ctx.fillStyle='#1c4e7a';ctx.fillRect(px-16,py-38,32,36);
+ ctx.strokeStyle='#d99a6b';ctx.lineWidth=6;ctx.beginPath();ctx.moveTo(px-14,py-31);ctx.lineTo(px-22,py-15);ctx.moveTo(px+14,py-31);ctx.lineTo(px+22,py-15);ctx.stroke();
+ ctx.fillStyle='#d99a6b';ctx.beginPath();ctx.arc(px,py-49,14,0,7);ctx.fill();ctx.fillStyle='#202d3c';ctx.beginPath();ctx.arc(px,py-55,14,Math.PI,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(px-7,py-51,4,4);ctx.fillRect(px+4,py-51,4,4);
+ if(running&&!asking){if(keys.left)playerX=Math.max(.06,playerX-.004);if(keys.right)playerX=Math.min(.94,playerX+.004);
+ coins.forEach(o=>{if(!o.taken&&Math.abs(o.x-playerX)<.035){o.taken=true;score+=1;updateHud();sound(900);toast('+1 tanga 🪙')}});
+ let chest=chests.find(o=>!o.open&&Math.abs(o.x-playerX)<.045);if(chest){asking=true;askQuestion(chest)}
+ }
+ requestAnimationFrame(draw)
+}
+function question(){let a,b,op,ans;if(grade===1){a=Math.floor(Math.random()*9)+1;b=Math.floor(Math.random()*9)+1;op=Math.random()<.5?'+':'-';if(op==='-'&&b>a)[a,b]=[b,a];ans=op==='+'?a+b:a-b}else if(grade===2){a=Math.floor(Math.random()*30)+5;b=Math.floor(Math.random()*20)+1;op=Math.random()<.5?'+':'-';if(op==='-'&&b>a)[a,b]=[b,a];ans=op==='+'?a+b:a-b}else if(grade===3){a=Math.floor(Math.random()*9)+2;b=Math.floor(Math.random()*9)+2;op='×';ans=a*b}else{a=Math.floor(Math.random()*80)+20;b=Math.floor(Math.random()*9)+2;op='+';ans=a+b}return {q:`${a} ${op} ${b} = ?`,ans}}
+function askQuestion(chest){let q=question();document.getElementById('qtext').textContent=q.q;let vals=[q.ans,q.ans+2,q.ans-1].sort(()=>Math.random()-.5);let box=document.getElementById('answers');box.innerHTML='';vals.forEach(v=>{let b=document.createElement('button');b.textContent=v;b.onclick=()=>{if(v===q.ans){chest.open=true;score+=5;stage=Math.min(5,stage+1);toast('To‘g‘ri! Sandiq ochildi 🎉');sound(1050,.2);updateHud();document.getElementById('question').style.display='none';asking=false;if(chests.every(x=>x.open)){running=false;document.getElementById('finishText').textContent=`Siz ${score} ta tanga yig‘dingiz! Ajoyib natija!`;document.getElementById('finish').style.display='grid'}}else{toast('Yana urinib ko‘r!');sound(220,.15)}};box.appendChild(b)});document.getElementById('question').style.display='block'}
+document.getElementById('startBtn').onclick=()=>{grade=+document.getElementById('grade').value;reset();running=true;document.getElementById('start').style.display='none';sound(700)};
+document.getElementById('again').onclick=()=>{document.getElementById('finish').style.display='none';document.getElementById('start').style.display='grid'};
+document.getElementById('sound').onclick=()=>{muted=!muted;document.getElementById('sound').textContent=muted?'🔇 Ovoz':'🔊 Ovoz'};
+function hold(id,k){let el=document.getElementById(id);el.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>el.addEventListener(ev,()=>keys[k]=false))}
+hold('left','left');hold('right','right');addEventListener('keydown',e=>{if(e.key==='ArrowLeft')keys.left=true;if(e.key==='ArrowRight')keys.right=true});addEventListener('keyup',e=>{if(e.key==='ArrowLeft')keys.left=false;if(e.key==='ArrowRight')keys.right=false});
+draw();
+</script>
+</body></html>
